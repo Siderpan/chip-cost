@@ -1,11 +1,16 @@
-# 每天晚上 21:00（台北時間）用當天收盤資料預先算好「內建大型股」的篩選資料，存成 screener.json，讓所有會員共用；同一次也更新 forward.json（管理後台的「選股驗證」）。
-# GitHub 的排程常常延遲幾個小時，所以排在收盤後的晚上：就算延遲，隔天開盤前也一定跑完。
+# 每個交易日收盤後，用當天收盤資料預先算好「內建大型股」的篩選資料（screener.json）和交易建議（strategy.json 等），讓所有會員共用。
+# GitHub 的排程常常延遲好幾個小時（整點最塞），所以：
+#   1. 收盤後 15:23～19:53（台北）每小時排一次，排在冷門的分鐘，比較不會被延遲；
+#   2. 每次先用 should_run.js 檢查（只花 1～2 次 FinMind 呼叫）：FinMind 有新收盤、而且這邊還沒算過，才跑完整計算；
+#   3. 20:41 以後到隔天早上每小時再排一次當備援，萬一前面的都被延遲或失敗，還是會補上。
 # 手動執行：GitHub 網頁 → Actions → nightly-screener → Run workflow。
 # 選填：到 Settings → Secrets and variables → Actions 新增 FINMIND_TOKEN，額度會比較寬鬆。
 name: nightly-screener
 on:
   schedule:
-    - cron: "0 13 * * *"   # UTC 13:00 = 台北 21:00
+    - cron: "23 7-11 * * 1-5"    # 台北 15:23、16:23、17:23、18:23、19:23（週一～五）
+    - cron: "53 11 * * 1-5"      # 台北 19:53
+    - cron: "41 12-23 * * 1-5"   # 台北 20:41～隔天 07:41 每小時（備援）
   workflow_dispatch:
 permissions:
   contents: write
@@ -21,11 +26,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: 檢查有沒有新的收盤資料
+        id: gate
+        run: node scripts/should_run.js
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
       - name: 計算篩選資料
+        if: steps.gate.outputs.run == 'true'
         run: node scripts/screener_job.js
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
       - name: 有更新才存回儲存庫
+        if: steps.gate.outputs.run == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
