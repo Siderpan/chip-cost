@@ -246,7 +246,7 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
   const byM = {}; for (const md of MODES) { byM[md] = {}; for (const L of LOOKS) { const w = wfM[md][L]; byM[md][L] = { ...summ(w.lots), changes: w.picks.reduce((n, x, i, ar) => n + (i && keyOf(x.best) !== keyOf(ar[i - 1].best) ? 1 : 0), 0), steps: w.picks.length, idle: w.picks.filter(x => !x.best).length }; } }
   // 選「方式」和「過去時間」：走前一步驗證成績（日均報酬）最好的那一種，樣本太少不算
   let Lstar = 120, mdStar = "one", bestDay = -1e9;
-  for (const md of MODES) for (const L of LOOKS) { if (opts.mode && md !== opts.mode) continue; const s = byM[md][L]; if (s.n >= 30 && s.day > bestDay) { bestDay = s.day; Lstar = L; mdStar = md; } }
+  for (const md of MODES) for (const L of LOOKS) { if (MODES.includes(opts.mode) && md !== opts.mode) continue;   // 指定了方式就只在那種方式裡挑過去時間 const s = byM[md][L]; if (s.n >= 30 && s.day > bestDay) { bestDay = s.day; Lstar = L; mdStar = md; } }
   const byL = byM[mdStar], wf = wfM[mdStar], W = wf[Lstar], isReg = mdStar === "reg";
   // 4) 現在：用 Lstar 天的資料挑出目前最好的一組
   const tNow = last + 1;
@@ -384,7 +384,7 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
   // 盤勢切換：採用哪一種方式、多頭／弱勢目前各用哪一組、兩種方式的實戰成績（各取最好的過去時間）
   const bestOfMode = md => { let b = null; for (const L of LOOKS) { const s = byM[md][L]; if (s.n >= 30 && (!b || s.day > b.day)) b = { ...s, L }; } return b; };
   const regime = NM > 1 ? {
-    mode: mdStar, modeName: MODES_ALL[mdStar], today: bullNow ? "bull" : "weak",
+    mode: mdStar, forced: MODES.includes(opts.mode), modeName: MODES_ALL[mdStar], today: bullNow ? "bull" : "weak",
     bull: (() => { const r0 = rankOf(scNow.bull, isReg ? W.curB : null)[0]; return r0 ? cfOut(r0) : null; })(),
     weak: (() => { const r0 = rankOf(scNow.weak, isReg ? W.curW : null)[0]; return r0 ? cfOut(r0) : null; })(),
     cmp: Object.fromEntries(MODES.map(md => [md, bestOfMode(md)]))

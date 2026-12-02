@@ -1488,7 +1488,7 @@ try { var z = parseFloat(localStorage.getItem("chipZoom")); if (z >= 0.8 && z <=
     <div class="gSec" id="g-words">
       <details class="gAcc"><summary><h3>名詞速查</h3><span class="gSum">看不懂的詞都在這裡，可以直接搜尋。</span></summary><div class="gBody">
       <p class="gOne">每個詞一句話。</p>
-      <div class="gWG">交易建議</div><dl class="gDef"><dt>大盤濾網</dt><dd>大盤不夠強就不買。季線＝60 日均線、月線＝20 日均線。</dd><dt>盤勢切換</dt><dd>大盤在季線上用多頭那組、季線下用弱勢那組；回測比「同一組」好才採用。</dd><dt>實戰成績</dt><dd>只算系統挑參數時「沒看過」的資料，比訓練成績可信。</dd><dt>移動停損</dt><dd>股價每創新高，停損價跟著往上移；從最高價回落一定 % 就賣。</dd><dt>讓獲利奔跑</dt><dd>大盤偏多時不設停利，只用移動停損，讓漲勢走完。</dd><dt>部位大小</dt><dd>波動大的少買、波動小的多買，以每筆 10 萬為基準。</dd><dt>強勢類股</dt><dd>近 20 日同產業平均漲幅高於整體中位數。</dd><dt>相似度</dt><dd>兩檔近 60 日漲跌像不像：0＝各走各的、1＝同漲同跌；0.6 以上算很像。</dd><dt>空手</dt><dd>不持有股票，等條件變好再買。</dd></dl>
+      <div class="gWG">交易建議</div><dl class="gDef"><dt>大盤濾網</dt><dd>大盤不夠強就不買。季線＝60 日均線、月線＝20 日均線。</dd><dt>盤勢切換</dt><dd>大盤在季線上用多頭那組、季線下用弱勢那組；目前設定為一律使用。</dd><dt>實戰成績</dt><dd>只算系統挑參數時「沒看過」的資料，比訓練成績可信。</dd><dt>移動停損</dt><dd>股價每創新高，停損價跟著往上移；從最高價回落一定 % 就賣。</dd><dt>讓獲利奔跑</dt><dd>大盤偏多時不設停利，只用移動停損，讓漲勢走完。</dd><dt>部位大小</dt><dd>波動大的少買、波動小的多買，以每筆 10 萬為基準。</dd><dt>強勢類股</dt><dd>近 20 日同產業平均漲幅高於整體中位數。</dd><dt>相似度</dt><dd>兩檔近 60 日漲跌像不像：0＝各走各的、1＝同漲同跌；0.6 以上算很像。</dd><dt>空手</dt><dd>不持有股票，等條件變好再買。</dd></dl>
       <div class="gWG">籌碼面（位置）</div><dl class="gDef"><dt>支撐／壓力</dt><dd>跌下來容易停住的價位／漲上去容易漲不動的價位。</dd><dt>套牢／解套</dt><dd>成本高於現價叫套牢；漲回成本叫解套，常有人想賣。</dd><dt>籌碼占比</dt><dd>還抱著、成本在某價位的人占多少（還在才算）。</dd><dt>成交量占比</dt><dd>某價位的成交量占多少（來過就算）。</dd><dt>平均成本／獲利比例</dt><dd>所有持有人成本的重心／成本低於現價的人占多少。</dd><dt>集中度</dt><dd>成本擠不擠在一起，越小越集中。</dd><dt>模型涵蓋率</dt><dd>模型描繪得完不完整，建議 90% 以上。</dd></dl>
       <div class="gWG">法人與融資</div><dl class="gDef"><dt>三大法人</dt><dd>外資、投信、自營商。</dd><dt>買賣超</dt><dd>買進減賣出的張數，紅買綠賣。</dd><dt>融資／融券</dt><dd>借錢買股票／借股票賣出。</dd><dt>券資比</dt><dd>融券 ÷ 融資，越高空方越多。</dd><dt>追繳</dt><dd>融資擔保品不夠，要補錢，不補會被強制賣出。</dd></dl>
       <div class="gWG">技術面（狀態）</div><dl class="gDef"><dt>均線（MA）</dt><dd>最近 N 天收盤平均。MA20＝月線、MA60＝季線。</dd><dt>多頭／空頭排列</dt><dd>收盤 ＞ MA20 ＞ MA60 是多頭；反過來是空頭。</dd><dt>黃金／死亡交叉</dt><dd>MA20 上穿 MA60 轉強；下穿轉弱。</dd><dt>RSI</dt><dd>14 天漲跌力氣比，0～100，50 是分界。</dd><dt>KD</dt><dd>收盤在 9 天高低區間的位置，K 在 D 上偏多。</dd><dt>MACD</dt><dd>短均價減長均價，柱狀在 0 以上偏多。</dd><dt>布林通道</dt><dd>20 日線上下 2 倍標準差，變窄代表波動收斂。</dd><dt>SuperTrend</dt><dd>跟著股價走的保護線，在線上是多頭。</dd></dl>
@@ -4058,7 +4058,7 @@ function admOpt() {
     const sl = c => c ? `<b>${esc(c.stratName)}</b> 前 ${c.K} 名・${esc(c.eName)}・最長 ${c.H} 日${c.sl ? `・停損 ${c.sl}%` : ""}` : `<span class="muted">沒有賺錢的組合・空手</span>`;
     const row = (k, ic, name, c) => `<div class="rgR${RG.today === k ? " now" : ""}"><span class="rgT ${k}"><i>${ic}</i>${name}</span><span class="rgC">${sl(c)}</span>${RG.today === k ? `<em>今天</em>` : ""}</div>`;
     const st = (k, name) => { const s = RG.cmp && RG.cmp[k]; return `<div class="rgS${RG.mode === k ? " on" : ""}"><small>${name}${RG.mode === k ? "<i>採用</i>" : ""}</small>${s ? `<b class="${cl(s.avg)}">${sg(s.avg, 2)}%</b><span>勝率 ${s.win.toFixed(0)}%・${s.n} 筆・持有 ${Math.round(s.hold)} 日</span>` : `<b>—</b><span>樣本不足</span>`}</div>`; };
-    return `<div class="card rgBox"><div class="t">盤勢切換<small>${on ? "多頭、弱勢各用一組" : "目前所有盤勢用同一組"}・回測比較後自動決定</small></div>
+    return `<div class="card rgBox"><div class="t">盤勢切換<small>${on ? "多頭、弱勢各用一組" : "目前所有盤勢用同一組"}・${RG.forced ? "手動指定" : "回測比較後自動決定"}</small></div>
       ${on ? `<div class="rgRs">${row("bull", "▲", "多頭", RG.bull)}${row("weak", "▼", "弱勢", RG.weak)}</div>` : ""}
       <div class="rgCmp">${st("one", "同一組")}${st("reg", "盤勢切換")}</div><div class="rgN">每筆平均報酬（走前一步驗證的實戰成績）</div></div>`;
   })();
