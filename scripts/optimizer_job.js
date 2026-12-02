@@ -11,6 +11,8 @@
      ‧ 部位大小：波動大的少買、波動小的多買（以每筆 10 萬為基準，0.4～2 倍）
      ‧ 另外三種賣法（和「策略驗證」的固定規則一樣）：到壓力價停利／跌破支撐停損、收盤跌破月線、掉出該策略名單
      ‧ 過去時間：用最近 60、120、250、500 個交易日的表現來挑參數，哪一種回頭看最準，就用哪一種
+     ‧ 盤勢切換：多頭（大盤在季線上）和弱勢（季線下）各挑一組，只用該盤勢的交易打分；
+       和「所有盤勢用同一組」一起做走前一步驗證，實戰成績好的那種方式才採用
    怎麼避免「事後諸葛」：
      ‧ 走前一步驗證（walk-forward）：每 5 個交易日，只用「當時已經結束的交易」挑出最好的參數，再拿它去做接下來 5 天的新訊號，這些成績才算數。
      ‧ 挑參數時用「平均報酬扣掉兩倍標準誤」再除以持有天數，樣本太少或波動太大的組合會被扣分；樣本不足 20 筆的組合不考慮；平均報酬不是正的就空手。
@@ -26,7 +28,8 @@ const RUN_TP = [8, 12, 18], RUN_TR = [10, 15, 20], RUN_SL = [5, 7, 10];
 const LOOKS = [60, 120, 250, 500];
 const RULES = ["", "壓力停利・支撐停損", "跌破月線賣", "掉出名單賣", "讓獲利奔跑"];
 const ROTS = ["不看類股", "只買強勢類股"], PER = 100000, DIV_R = 0.6;
-const MKS = ["不看大盤", "大盤在季線上才買", "大盤在月線上且月線上揚才買"];
+const MKS = ["不看大盤", "大盤在季線上才買", "大盤在月線上且月線上揚才買", "弱勢盤專用（大盤在季線下）"];
+const MODES_ALL = { one: "所有盤勢用同一組", reg: "多頭、弱勢各用一組" };
 let NMIN = 20, Z = 2, HYST = 1.3;
 const r2 = x => Math.round(x * 100) / 100;
 const netRet = (p0, px) => px * (1 - FEE - TAX) / (p0 * (1 + FEE)) - 1;
@@ -125,10 +128,12 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
   const mkM = new Map(opts.mkt || []), MC = []; let mkLast = null;
   for (const d of dates) { const v = mkM.get(d); if (v != null) mkLast = v; MC.push(mkLast); }
   const maOf = n => MC.map((_, g) => { if (g < n - 1) return null; let s = 0; for (let q = g - n + 1; q <= g; q++) { if (MC[q] == null) return null; s += MC[q]; } return s / n; });
-  const M20 = maOf(20), M60 = maOf(60), NM = MC.filter(v => v != null).length > 200 ? MKS.length : 1;
+  const M20 = maOf(20), M60 = maOf(60), NM = MC.filter(v => v != null).length > 200 ? 3 : 1;
   const okFn = [() => true, g => M60[g] != null && MC[g] > M60[g], g => M20[g] != null && g >= 5 && M20[g - 5] != null && MC[g] > M20[g] && M20[g] >= M20[g - 5]];
   const OK = Array.from({ length: NM }, (_, m) => dates.map((_, g) => okFn[m](g)));
   BULL = dates.map((_, g) => NM > 1 && M60[g] != null && MC[g] > M60[g]);
+  // m=3「弱勢盤專用」：不另外存表，成績＝不看大盤（m=0）減掉季線上（m=1），也就是只算大盤在季線下那些天的交易
+  const NMV = NM > 1 ? 4 : 1; if (NM > 1) OK.push(OK[1].map(v => !v));
   // 每檔每天的報酬：算波動（部位大小）和相關係數（分散）
   const RET = {}; for (const c of Object.keys(A)) { const a = A[c].c; RET[c] = a.map((v, g) => g && v != null && a[g - 1] ? v / a[g - 1] - 1 : null); }
   const corr60 = (x, y, g) => { const a = RET[x], b = RET[y]; if (!a || !b) return null; let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; for (let q = Math.max(1, g - 59); q <= g; q++) { const u = a[q], v = b[q]; if (u == null || v == null) continue; n++; sa += u; sb += v; saa += u * u; sbb += v * v; sab += u * v; } if (n < 30) return null; const cv = sab / n - sa / n * sb / n, va = saa / n - (sa / n) ** 2, vb = sbb / n - (sb / n) ** 2; return va > 0 && vb > 0 ? cv / Math.sqrt(va * vb) : null; };
@@ -164,31 +169,40 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
   for (let cb = 0; cb < NS * NK * NP * NM * NR; cb++) { const base = cb * stride; for (let b = 1; b < nb; b++) for (let q = 0; q < ST; q++) cum[base + b * ST + q] += cum[base + (b - 1) * ST + q]; }
   // 2) 在某一天 t，用「過去 L 天、而且已經結束的交易」替每一組參數打分，回傳最好的
   const statOf = (cb, lb, ub) => { const base = cb * stride, n = cum[base + ub * ST] - cum[base + lb * ST]; if (n <= 0) return null; const sum = cum[base + ub * ST + 1] - cum[base + lb * ST + 1], sq = cum[base + ub * ST + 2] - cum[base + lb * ST + 2], hold = cum[base + ub * ST + 3] - cum[base + lb * ST + 3], win = cum[base + ub * ST + 4] - cum[base + lb * ST + 4]; return { n, sum, sq, hold, win }; };
+  const statM = (si, k, p, m, ro, lb, ub) => {
+    if (m !== 3) return statOf(comboOf(si, k, p, m, ro), lb, ub);
+    const a = statOf(comboOf(si, k, p, 0, ro), lb, ub); if (!a) return null;
+    const b = statOf(comboOf(si, k, p, 1, ro), lb, ub); if (!b) return a;
+    const n = Math.round(a.n - b.n); if (n <= 0) return null;
+    return { n, sum: a.sum - b.sum, sq: Math.max(0, a.sq - b.sq), hold: Math.max(0, a.hold - b.hold), win: Math.max(0, Math.round(a.win - b.win)) };
+  };
+  // 每一組屬於哪幾種挑法：all＝所有盤勢用同一組（原本的做法，不含 m=3）；bull＝多頭用（季線上、月線上揚）；weak＝弱勢用（m=3）
+  const GRPS = ["all", "bull", "weak"], grpOf = m => [m < NM, m === 1 || m === 2, m === 3];
   const scoreAt = (t, L, want) => {
-    const lb = Math.max(0, Math.ceil((t - L) / BLK)), res = [];
-    let best = null;
+    const lb = Math.max(0, Math.ceil((t - L) / BLK)), res = [[], [], []], best = [null, null, null];
     for (let h = 0; h < HOLDS.length; h++) {
       const ub = Math.min(nb - 1, Math.floor((t - (HOLDS[h] + 4) + 1) / BLK)); if (ub <= lb) continue;
       for (let p = 0; p < NP; p++) {
         if (PAR[p].h !== h || !hasStop(PAR[p])) continue;   // 一定要有停損條件，才給得出「跌到哪裡賣」
-        for (let si = 0; si < NS; si++) for (let k = 0; k < NK; k++) for (let m = 0; m < NM; m++) for (let ro = 0; ro < NR; ro++) {
-          const st = statOf(comboOf(si, k, p, m, ro), lb, ub); if (!st || st.n < NMIN) continue;
+        for (let si = 0; si < NS; si++) for (let k = 0; k < NK; k++) for (let m = 0; m < NMV; m++) for (let ro = 0; ro < NR; ro++) {
+          const st = statM(si, k, p, m, ro, lb, ub); if (!st || st.n < NMIN) continue;
           const mean = st.sum / st.n; if (mean <= 0) continue;
           const sd = Math.sqrt(Math.max(0, st.sq / st.n - mean * mean)), se = sd / Math.sqrt(st.n), hold = st.hold / st.n, score = (mean - Z * se) / Math.max(hold, 2);
           if (score <= 0) continue;
-          if (want) res.push({ si, k, p, m, ro, score, n: st.n, mean, win: st.win / st.n, hold });
-          else if (!best || score > best.score) best = { si, k, p, m, ro, score, n: st.n, mean, win: st.win / st.n, hold };
+          const gs = grpOf(m), o = { si, k, p, m, ro, score, n: st.n, mean, win: st.win / st.n, hold };
+          for (let q = 0; q < 3; q++) { if (!gs[q]) continue; if (want) res[q].push(o); else if (!best[q] || score > best[q].score) best[q] = o; }
         }
       }
     }
-    return want ? res.sort((a, b) => b.score - a.score) : best;
+    const out = {}; GRPS.forEach((k, q) => { out[k] = want ? res[q].sort((a, b) => b.score - a.score) : best[q]; });
+    return out;
   };
   // 指定某一組參數，算它在 t 這天的分數（用來判斷「現有的參數要不要換」）
   const scoreOne = (c, t, L) => {
     if (!hasStop(PAR[c.p])) return null;
     const lb = Math.max(0, Math.ceil((t - L) / BLK)), h = PAR[c.p].h, ub = Math.min(nb - 1, Math.floor((t - (HOLDS[h] + 4) + 1) / BLK)); if (ub <= lb) return null;
-    const cm = c.m || 0, cr = c.ro || 0; if (cm >= NM || cr >= NR) return null;
-    const st = statOf(comboOf(c.si, c.k, c.p, cm, cr), lb, ub); if (!st || st.n < NMIN) return null;
+    const cm = c.m || 0, cr = c.ro || 0; if (cm >= NMV || cr >= NR) return null;
+    const st = statM(c.si, c.k, c.p, cm, cr, lb, ub); if (!st || st.n < NMIN) return null;
     const mean = st.sum / st.n; if (mean <= 0) return null;
     const sd = Math.sqrt(Math.max(0, st.sq / st.n - mean * mean)), hold = st.hold / st.n, score = (mean - Z * sd / Math.sqrt(st.n)) / Math.max(hold, 2);
     return score > 0 ? { si: c.si, k: c.k, p: c.p, m: cm, ro: cr, score, n: st.n, mean, win: st.win / st.n, hold } : null;
@@ -198,17 +212,27 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
   const cfOf = c => ({ strat: SKEYS[c.si], K: KS[c.k], ...PAR[c.p], m: c.m || 0, rt: c.ro || 0 });
   // 3) 走前一步驗證：每 5 天重選一次參數，只拿來做接下來 5 天的新訊號
   const tStart = Math.ceil((firstG + 100) / BLK) * BLK;
-  const wf = Object.fromEntries(LOOKS.map(L => [L, { lots: [], picks: [], cur: null }]));
+  //    兩種方式一起驗證：one＝所有盤勢用同一組；reg＝多頭、弱勢各用一組（看當天大盤在不在季線上）
+  const MODES = NM > 1 ? ["one", "reg"] : ["one"];
+  const wfM = Object.fromEntries(MODES.map(md => [md, Object.fromEntries(LOOKS.map(L => [L, { lots: [], picks: [], cur: null, curB: null, curW: null }]))]));
+  const tradeBlock = (w, pick, t) => {
+    for (let g = t; g < t + BLK && g <= last; g++) {
+      const best = pick(g); if (!best) continue;
+      const cf = cfOf(best), par = PAR[best.p];
+      if (!lotsBy[cf.rt][g] || !OK[cf.m][g]) continue;
+      const cs = lotsBy[cf.rt][g][cf.strat].slice(0, cf.K);
+      for (const c of cs) { const a = A[c]; if (!a || !sim(a, g, par, last, c, cf.strat)) continue; w.lots.push({ c, g, j: S.j, p0: S.p0, x: S.x, px: S.px, why: S.why, train: best.mean, par, f: sizeAt(c, g) }); }
+    }
+  };
   for (let t = tStart; t <= last; t += BLK) {
     for (const L of LOOKS) {
-      const best = keepOr(scoreAt(t, L, false), wf[L].cur, t, L); wf[L].cur = best; wf[L].picks.push({ t, best });
-      if (!best) continue;
-      const cf = cfOf(best), par = PAR[best.p];
-      for (let g = t; g < t + BLK && g <= last; g++) {
-        if (!lotsBy[cf.rt][g] || !OK[cf.m][g]) continue;
-        const cs = lotsBy[cf.rt][g][cf.strat].slice(0, cf.K);
-        for (const c of cs) { const a = A[c]; if (!a || !sim(a, g, par, last, c, cf.strat)) continue; wf[L].lots.push({ c, g, j: S.j, p0: S.p0, x: S.x, px: S.px, why: S.why, train: best.mean, par, f: sizeAt(c, g) }); }
-      }
+      const sc = scoreAt(t, L, false);
+      const w1 = wfM.one[L], best = keepOr(sc.all, w1.cur, t, L); w1.cur = best; w1.picks.push({ t, best });
+      tradeBlock(w1, () => best, t);
+      if (!wfM.reg) continue;
+      const w2 = wfM.reg[L], bB = keepOr(sc.bull, w2.curB, t, L), bW = keepOr(sc.weak, w2.curW, t, L); w2.curB = bB; w2.curW = bW;
+      w2.picks.push({ t, best: BULL[t] ? bB : bW, bB, bW });
+      tradeBlock(w2, g => BULL[g] ? bB : bW, t);
     }
   }
   const summ = lots => {
@@ -218,18 +242,27 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
     const avgHold = Math.max(1, hold / lots.length);
     return { n: lots.length, closed, open: lots.length - closed, win: r2(win / lots.length * 100), avg: r2(sum / lots.length * 100), hold: r2(avgHold), day: r2(sum / lots.length * 100 / avgHold), worst: r2(worst * 100), pnl: Math.round(pnl), ret: r2(pnl / cost * 100), train: r2(trn / lots.length * 100) };
   };
-  const byL = {}; for (const L of LOOKS) byL[L] = { ...summ(wf[L].lots), changes: wf[L].picks.reduce((n, x, i, ar) => n + (i && JSON.stringify(x.best && [x.best.si, x.best.k, x.best.p, x.best.m, x.best.ro]) !== JSON.stringify(ar[i - 1].best && [ar[i - 1].best.si, ar[i - 1].best.k, ar[i - 1].best.p, ar[i - 1].best.m, ar[i - 1].best.ro]) ? 1 : 0), 0), steps: wf[L].picks.length, idle: wf[L].picks.filter(x => !x.best).length };
-  // 選「過去時間」：走前一步驗證成績（日均報酬）最好的，樣本太少不算
-  let Lstar = 120, bestDay = -1e9;
-  for (const L of LOOKS) { const s = byL[L]; if (s.n >= 30 && s.day > bestDay) { bestDay = s.day; Lstar = L; } }
+  const keyOf = b => JSON.stringify(b && [b.si, b.k, b.p, b.m, b.ro]);
+  const byM = {}; for (const md of MODES) { byM[md] = {}; for (const L of LOOKS) { const w = wfM[md][L]; byM[md][L] = { ...summ(w.lots), changes: w.picks.reduce((n, x, i, ar) => n + (i && keyOf(x.best) !== keyOf(ar[i - 1].best) ? 1 : 0), 0), steps: w.picks.length, idle: w.picks.filter(x => !x.best).length }; } }
+  // 選「方式」和「過去時間」：走前一步驗證成績（日均報酬）最好的那一種，樣本太少不算
+  let Lstar = 120, mdStar = "one", bestDay = -1e9;
+  for (const md of MODES) for (const L of LOOKS) { if (opts.mode && md !== opts.mode) continue; const s = byM[md][L]; if (s.n >= 30 && s.day > bestDay) { bestDay = s.day; Lstar = L; mdStar = md; } }
+  const byL = byM[mdStar], wf = wfM[mdStar], W = wf[Lstar], isReg = mdStar === "reg";
   // 4) 現在：用 Lstar 天的資料挑出目前最好的一組
   const tNow = last + 1;
-  let ranked = scoreAt(tNow, Lstar, true);
-  const kept = wf[Lstar].cur ? scoreOne(wf[Lstar].cur, tNow, Lstar) : null;
-  if (kept && (!ranked.length || ranked[0].score < kept.score * HYST)) ranked = [kept, ...ranked.filter(x => !(x.si === kept.si && x.k === kept.k && x.p === kept.p))];
+  const scNow = scoreAt(tNow, Lstar, true), bullNow = !!BULL[last];
+  const rankOf = (list, cur) => { const kept = cur ? scoreOne(cur, tNow, Lstar) : null; return kept && (!list.length || list[0].score < kept.score * HYST) ? [kept, ...list.filter(x => keyOf(x) !== keyOf(kept))] : list; };
+  let ranked;
+  if (!isReg) ranked = rankOf(scNow.all, W.cur);
+  else {
+    // 依今天的盤勢挑；今天大盤條件允許進場的排前面。弱勢盤找不到賺錢的組合，就拿多頭那組（今天不能買→顯示「怎麼空手」）
+    const rk = bullNow ? rankOf(scNow.bull, W.curB) : rankOf(scNow.weak, W.curW);
+    ranked = [...rk.filter(c => OK[c.m][last]), ...rk.filter(c => !OK[c.m][last])];
+    if (!ranked.length && !bullNow) ranked = rankOf(scNow.bull, W.curB);
+  }
   const now = ranked[0] || null;
   // 累積報酬曲線（走前一步驗證那些單子）
-  const lots = wf[Lstar].lots, curve = [];
+  const lots = W.lots, curve = [];
   if (lots.length) {
     const g0 = Math.min(...lots.map(l => l.j));
     for (let g = g0; g <= last; g += g === last ? 1 : 2) {
@@ -240,7 +273,7 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
     }
   }
   // 參數歷史、選用比例
-  const hist = wf[Lstar].picks, mix = { strat: {}, H: {}, e: {} };
+  const hist = W.picks, mix = { strat: {}, H: {}, e: {} };
   for (const x of hist) { if (!x.best) { mix.strat["空手"] = (mix.strat["空手"] || 0) + 1; continue; } const cf = cfOf(x.best); mix.strat[STR[cf.strat]] = (mix.strat[STR[cf.strat]] || 0) + 1; mix.H[cf.H] = (mix.H[cf.H] || 0) + 1; mix.e[ENTRY[cf.e]] = (mix.e[ENTRY[cf.e]] || 0) + 1; }
   const history = []; let prevLab = null;       // 只記「換了參數」的那幾次
   for (const x of hist) { const lab = x.best ? label(cfOf(x.best)) : ""; if (lab !== prevLab) history.push({ d: dates[Math.min(last, x.t)], cf: lab, idle: !x.best }); prevLab = lab; }
@@ -276,7 +309,7 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
   // 優先用「目前最佳」那組參數；它今天在這個價位沒有標的，就改用排名往後、今天在這個價位有標的的那一組（標示為備選）。
   const TIERS = [["100 元以下", 100], ["300 元以下", 300], ["600 元以下", 600], ["600 元以上", Infinity]], tierOf = p => p <= 100 ? 0 : p <= 300 ? 1 : p <= 600 ? 2 : 3;
   const todayBy = SKEYS.map(s => { const o = [[], [], [], []]; if (lastL) for (const code of listOf(lastL, s)) { const a = A[code]; if (a && a.c[last] != null) o[tierOf(a.c[last])].push(code); } return o; });
-  const tierHist = [0, 1, 2, 3].map(ti => { const ls = wf[Lstar].lots.filter(l => tierOf(l.p0) === ti); if (!ls.length) return { n: 0 }; let sum = 0, win = 0; for (const l of ls) { const rr = netRet(l.p0, l.px); sum += rr; if (rr > 0) win++; } return { n: ls.length, avg: r2(sum / ls.length * 100), win: r2(win / ls.length * 100) }; });
+  const tierHist = [0, 1, 2, 3].map(ti => { const ls = W.lots.filter(l => tierOf(l.p0) === ti); if (!ls.length) return { n: 0 }; let sum = 0, win = 0; for (const l of ls) { const rr = netRet(l.p0, l.px); sum += rr; if (rr > 0) win++; } return { n: ls.length, avg: r2(sum / ls.length * 100), win: r2(win / ls.length * 100) }; });
   reco.tiers = TIERS.map(([name], ti) => {
     let cfg = null, items = [], fb = false;
     for (const c of ranked) { if (reco.mkOff && !(c.m > 0)) continue; if (!todayBy[c.si][ti].length) continue;   // 主策略因大盤空手時，分級也不拿「不看大盤」的組合來湊
@@ -302,7 +335,7 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
     else if (g === last || (rc.e === 1 && g + 3 > last)) pend.push({ gr: rc.gr, c: rc.c, d: rc.d, par });
     else { unfilled++; miss.push({ gr: rc.gr, c: rc.c, d: rc.d }); }
   }
-  for (const l of wf[Lstar].lots) if (l.g < gLive && l.g >= last - 130) trades.push({ gr: "main", c: l.c, d: dates[l.g], j: l.j, p0: l.p0, x: l.x, px: l.px, why: l.why, par: l.par, live: false, f: l.f || 1 });
+  for (const l of W.lots) if (l.g < gLive && l.g >= last - 130) trades.push({ gr: "main", c: l.c, d: dates[l.g], j: l.j, p0: l.p0, x: l.x, px: l.px, why: l.why, par: l.par, live: false, f: l.f || 1 });
   const pst = ts => {
     if (!ts.length) return { n: 0 };
     let sum = 0, win = 0, hold = 0, closed = 0, worst = 0, pnl = 0;
@@ -337,7 +370,7 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
   if (opts.cmpFrom) {
     const gF = dates.findIndex(d => d >= opts.cmpFrom);
     if (gF >= 0) {
-      const ls = wf[Lstar].lots.filter(l => l.g >= gF), oc = [];
+      const ls = W.lots.filter(l => l.g >= gF), oc = [];
       for (let g = gF; g <= last; g++) {
         let cost = 0, pnl = 0;
         for (const l of ls) { if (l.j > g) continue; const c0 = l.p0 * (1 + FEE), p = l.x >= 0 && l.x <= g ? l.px : A[l.c].c[g]; cost += c0; pnl += p * (1 - FEE - TAX) - c0; }
@@ -348,15 +381,23 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
       cmp = { from: dates[gF], oos: oc, oosStat: summ(ls), mkt: mc };
     }
   }
+  // 盤勢切換：採用哪一種方式、多頭／弱勢目前各用哪一組、兩種方式的實戰成績（各取最好的過去時間）
+  const bestOfMode = md => { let b = null; for (const L of LOOKS) { const s = byM[md][L]; if (s.n >= 30 && (!b || s.day > b.day)) b = { ...s, L }; } return b; };
+  const regime = NM > 1 ? {
+    mode: mdStar, modeName: MODES_ALL[mdStar], today: bullNow ? "bull" : "weak",
+    bull: (() => { const r0 = rankOf(scNow.bull, isReg ? W.curB : null)[0]; return r0 ? cfOut(r0) : null; })(),
+    weak: (() => { const r0 = rankOf(scNow.weak, isReg ? W.curW : null)[0]; return r0 ? cfOut(r0) : null; })(),
+    cmp: Object.fromEntries(MODES.map(md => [md, bestOfMode(md)]))
+  } : null;
   // 6) 紀錄參數有沒有換（每天整份重算，但換了就留一筆）
   const log = prev && prev.log ? prev.log.slice() : [];
-  const curLabel = now ? label(cfOf(now)) : "空手";
+  const curLabel = now ? (isReg ? (bullNow ? "多頭：" : "弱勢：") : "") + label(cfOf(now)) : "空手";
   if (!log.length || log[log.length - 1].cf !== curLabel) log.push({ d: asOf, cf: curLabel, L: Lstar });
   const out = {
-    v: 1, updated: new Date().toISOString(), asOf, range: { from: dates[firstG], to: asOf, days: pickDays.length }, lookback: Lstar,
+    v: 1, updated: new Date().toISOString(), asOf, range: { from: dates[firstG], to: asOf, days: pickDays.length }, lookback: Lstar, regime,
     config: reco.cfg, reco, top: topCfg, byL,
     oos: { ...byL[Lstar], curve, from: dates[tStart], mix, history: history.slice(-10) },
-    log: log.slice(-40), grid: { combos: NS * NK * NP * NM * NR, strategies: SKEYS.map(s => STR[s]), rules: RULES.slice(1), mks: MKS.slice(0, NM), rots: ROTS.slice(0, NR), pool: Object.keys(A).length }, paper, cmp,
+    log: log.slice(-40), grid: { combos: NS * NK * NP * NM * NR, strategies: SKEYS.map(s => STR[s]), rules: RULES.slice(1), mks: MKS.slice(0, NMV), rots: ROTS.slice(0, NR), pool: Object.keys(A).length }, paper, cmp,
     sec: SECG[last] ? [...SECG[last].entries()].map(([k, v]) => ({ k, avg: r2(v.avg * 100), n: v.n, strong: v.strong })).sort((p, q) => q.avg - p.avg) : null,
     mkt: NM > 1 ? { d: dates[last], close: r2(MC[last]), ma20: r2(M20[last]), ma60: r2(M60[last]), up20: M20[last] >= M20[last - 5], ok: OK.map(a => a[last]) } : null, pxDates: dates.slice(-NPX), px
   };
