@@ -244,9 +244,9 @@ function run({ dates, A, lists, names, prev, prevPaper, top, opts = {} }) {
   };
   const keyOf = b => JSON.stringify(b && [b.si, b.k, b.p, b.m, b.ro]);
   const byM = {}; for (const md of MODES) { byM[md] = {}; for (const L of LOOKS) { const w = wfM[md][L]; byM[md][L] = { ...summ(w.lots), changes: w.picks.reduce((n, x, i, ar) => n + (i && keyOf(x.best) !== keyOf(ar[i - 1].best) ? 1 : 0), 0), steps: w.picks.length, idle: w.picks.filter(x => !x.best).length }; } }
-  // 選「方式」和「過去時間」：走前一步驗證成績（日均報酬）最好的那一種，樣本太少不算
+  // 選「方式」和「過去時間」：走前一步驗證成績（日均報酬）最好的那一種，樣本太少不算；指定了方式（opts.mode）就只在那種方式裡挑過去時間
   let Lstar = 120, mdStar = "one", bestDay = -1e9;
-  for (const md of MODES) for (const L of LOOKS) { if (MODES.includes(opts.mode) && md !== opts.mode) continue;   // 指定了方式就只在那種方式裡挑過去時間 const s = byM[md][L]; if (s.n >= 30 && s.day > bestDay) { bestDay = s.day; Lstar = L; mdStar = md; } }
+  for (const md of MODES) for (const L of LOOKS) { if (MODES.includes(opts.mode) && md !== opts.mode) continue; const s = byM[md][L]; if (s.n >= 30 && s.day > bestDay) { bestDay = s.day; Lstar = L; mdStar = md; } }
   const byL = byM[mdStar], wf = wfM[mdStar], W = wf[Lstar], isReg = mdStar === "reg";
   // 4) 現在：用 Lstar 天的資料挑出目前最好的一組
   const tNow = last + 1;

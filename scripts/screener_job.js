@@ -158,7 +158,8 @@ async function main() {
         try { mkt = (await getJson("TaiwanStockPrice", { data_id: "TAIEX", start_date: dateBack(6) })).map(r => [r.date, r.close]); } catch (e) { console.log("加權指數讀取失敗（這次不用大盤濾網）：" + e.message); }
         let ind = {};                       // 股票 → 產業（類股輪動用）：用上一次存的 industry.json
         try { ind = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(path.join(root, "industry.json"), "utf8")).m).map(([c, v]) => [c, v[0]])); } catch (e) { console.log("讀不到 industry.json，這次不做類股輪動"); }
-        const t0 = Date.now(), st = require("./optimizer_job.js").run({ ...fw.ctx, prev: prevSt, prevPaper, opts: { cmpFrom: fw.startDay, mkt, ind, mode: process.env.OPT_MODE || "reg" }   // mode：reg＝一律用盤勢切換（使用者指定）；改成 "auto" 就讓回測決定 });
+        // mode：reg＝一律用盤勢切換（使用者指定）；改成 "auto" 就讓回測決定
+        const t0 = Date.now(), st = require("./optimizer_job.js").run({ ...fw.ctx, prev: prevSt, prevPaper, opts: { cmpFrom: fw.startDay, mkt, ind, mode: process.env.OPT_MODE || "reg" } });
         fs.writeFileSync(stPath, JSON.stringify(st));
         fs.writeFileSync(paperPath, JSON.stringify({ recs: st.paperRecs }));
         console.log(`已寫入 strategy.json：${st.config ? st.config.label : "目前建議空手"}（過去 ${st.lookback} 日，${((Date.now() - t0) / 1000).toFixed(0)} 秒）。`);
